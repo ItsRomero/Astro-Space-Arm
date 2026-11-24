@@ -53,8 +53,9 @@ Controla directamente los registros del RP2040 (ADC, GPIO, I2C, Timer y NVIC) **
 12. [Uso de la pila y estándar AAPCS](#-uso-de-la-pila-y-estándar-aapcs)
 13. [Detalles de implementación](#-detalles-de-implementación)
 14. [Compilación y carga](#-compilación-y-carga)
-15. [Estructura del repositorio](#-estructura-del-repositorio)
-16. [Autor](#-autor)
+15. [Solución de problemas](#-solución-de-problemas)
+16. [Estructura del repositorio](#-estructura-del-repositorio)
+17. [Autor](#-autor)
 
 ---
 
@@ -666,15 +667,72 @@ El Cortex-M0+ **no tiene instrucción de división**. `fb_draw_num3` obtiene las
    ```bash
    git clone https://github.com/ItsRomero/Astro-Space-Arm.git
    ```
-2. **Instala el núcleo de la Pico** en Arduino IDE. En *File → Preferences → Additional boards manager URLs* agrega:
+2. **Instala el núcleo de la Pico** en Arduino IDE. En *File → Preferences → Additional boards manager URLs* pega exactamente esta dirección, **sin punto ni espacios al final** (un punto extra provoca el error *404 Not Found*):
    ```text
    https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
    ```
-   Luego, en *Boards Manager*, busca e instala **Raspberry Pi Pico/RP2040**.
-3. **Abre** `Astro-Space-Arm/Astro-Space-Arm.ino`. La carpeta y el `.ino` deben llamarse igual, y los cuatro `.S` se cargan automáticamente.
-4. **Selecciona** *Tools → Board → Raspberry Pi Pico* y *Tools → CPU Speed → 125 MHz* (o 133 MHz).
-5. **Conecta** la Pico manteniendo presionado **BOOTSEL** y luego presiona **Upload**.
-6. Al reiniciar, la OLED muestra el menú **ASTRO SPACE**. 🚀
+   Luego, en *Tools → Board → Boards Manager*, busca **pico** e instala **Raspberry Pi Pico/RP2040/RP2350** *by Earle F. Philhower, III*.
+3. **Abre** `Astro-Space-Arm/Astro-Space-Arm.ino`. La carpeta y el `.ino` deben llamarse igual (si descargas el ZIP, cambia `Astro-Space-Arm-main` por `Astro-Space-Arm`). Arriba del editor deben verse 5 pestañas: el `.ino` y los cuatro `.S`.
+4. **Selecciona la placa** en *Tools → Board → **Raspberry Pi Pico/RP2040/RP2350** → Raspberry Pi Pico* y luego *Tools → CPU Speed → 125 MHz* (o 133 MHz).
+5. **Pon la Pico en modo BOOTSEL:** desconecta el USB, mantén presionado **BOOTSEL**, conecta el USB y suelta el botón. Aparece la unidad **RPI-RP2**.
+6. **Presiona Upload** (→). Al terminar, la Pico se reinicia y la OLED muestra el menú **ASTRO SPACE**. 🚀
+
+> [!IMPORTANT]
+> **Usa BOOTSEL cada vez que subas el juego**, no solo la primera. `game_main()` toma el control total del procesador y nunca regresa a Arduino, así que el reinicio automático por USB no funciona. Sin BOOTSEL, Arduino muestra *"No drive to deploy"*.
+
+> [!WARNING]
+> **No uses el paquete *Arduino Mbed OS RP2040 Boards*.** Trae su propio sistema operativo, que controla las interrupciones y la tabla de vectores, y choca con el timer del juego. Si en *Tools* no aparece la opción *CPU Speed*, tienes elegida la placa de Mbed.
+
+---
+
+## 🩺 Solución de problemas
+
+Problemas reales que aparecieron al probar el juego en la Pico, y cómo se resolvieron.
+
+| Síntoma | Causa | Solución |
+| :-- | :-- | :-- |
+| *Some indexes could not be updated… 404 Not Found* | La dirección del Boards Manager tiene un punto o un espacio al final | Pega la dirección exacta del [paso 2](#-compilación-y-carga) |
+| En *Tools* no aparece *CPU Speed* | Está elegida la placa de *Arduino Mbed OS RP2040* | *Tools → Board → Raspberry Pi Pico/RP2040/RP2350 → Raspberry Pi Pico* |
+| *No drive to deploy* al subir | La Pico no está en modo de carga | Conéctala con **BOOTSEL** presionado y vuelve a dar *Upload* |
+| *undefined reference to `game_main`* | Los `.S` no están junto al `.ino`, o la carpeta no se llama `Astro-Space-Arm` | Pon los 5 archivos en la misma carpeta, con ese nombre |
+| La OLED queda negra | SDA y SCL invertidos, o mal alimentada | SDA → pin 6 (GP4), SCL → pin 7 (GP5), VCC → pin 36 (3V3), GND → pin 38 |
+| La nave se mueve sola o solo responde en un eje | Un cable del joystick hace mal contacto y ese pin del ADC queda "al aire" | Revisa o cambia el cable dupont de ese eje (ver la prueba de abajo) |
+| La nave se mueve al revés | Orientación física del joystick | Gira el joystick o intercambia VRx (pin 31) y VRy (pin 32) |
+
+<details>
+<summary><b>🕹️ Prueba de diagnóstico del joystick</b></summary>
+
+<br/>
+
+> [!NOTE]
+> Este programa **no es parte del juego**. Usa `analogRead` de Arduino solo para revisar el cableado. Cuando termines, vuelve a subir `Astro-Space-Arm.ino`.
+
+1. En Arduino abre **File → New Sketch** y pega:
+   ```cpp
+   void setup() {
+     Serial.begin(115200);
+   }
+
+   void loop() {
+     Serial.print("X (GP26): ");
+     Serial.print(analogRead(26));
+     Serial.print("   Y (GP27): ");
+     Serial.println(analogRead(27));
+     delay(200);
+   }
+   ```
+2. Súbelo con **BOOTSEL**, elige el puerto COM de la Pico y abre **Tools → Serial Monitor** a **115200 baud**.
+3. Mueve el joystick y compara con esta tabla:
+
+| Lo que ves | Diagnóstico |
+| :-- | :-- |
+| En reposo, los dos ejes cerca de **512**, y al moverlos llegan cerca de **0** y **1023** | ✅ Cableado correcto |
+| Un eje salta solo (por ejemplo, entre 120 y 640) y nunca llega a 0 ni a 1023 | ❌ Ese cable no hace contacto: cámbialo |
+| Un eje no cambia nunca | ❌ Cable en el pin equivocado o potenciómetro dañado |
+
+Para saber si la falla está en el joystick o en la Pico, intercambia VRx y VRy en los pines 31 y 32. Si la falla cambia de eje, el problema está en el cable o el joystick. Si se queda en el mismo eje, está en ese pin o en esa fila de la protoboard.
+
+</details>
 
 ---
 
